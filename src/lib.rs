@@ -7,6 +7,8 @@ pub struct Config {
     column: usize,
 }
 
+const FILE_EXTENSION: &str = "csv";
+
 impl Config {
     pub fn new(mut args: env::Args) -> Result<Self, &'static str> {
         // skip first arg(target file path)
@@ -15,8 +17,15 @@ impl Config {
         let filename = match args.next() {
             Some(name) => {
                 // check valid file extension: only csv allowed
-                name.split(".").nth(1).ok_or("Provide valid .csv filename");
-
+                match name.split(".").nth(1) {
+                    //.ok_or("Provide valid .csv filename");
+                    Some(ext) => {
+                        if ext != FILE_EXTENSION {
+                            return Err("Provide valid .csv filename");
+                        }
+                    }
+                    None => return Err("Provide valid .csv filename"),
+                }
                 // check file exists
                 match fs::exists(&name) {
                     Ok(true) => {}
