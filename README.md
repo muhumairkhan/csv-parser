@@ -85,7 +85,13 @@ The CLI exits with status code `1` and prints descriptive errors to `stderr` for
 ## Limitations
 
 - Assumes standard comma-separated values (`,`) without escaped commas inside quoted fields.
-- Column indices are **1-based** (`0` will cause an underflow panic—consider validating `parsed_col == 0` in `Config::new`).
+
+## TODO / Planned Improvements
+
+- [ ] **Validate `0` column index:** Reject `0` in `Config::new` to prevent an integer underflow panic on `config.column - 1`.
+- [ ] **Support multi-dot filenames:** Use `std::path::Path::extension()` instead of `split(".").nth(1)` so filenames like `data.v1.csv` work properly.
+- [ ] **Decouple printing from library logic:** Return `(String, Vec<String>)` from `parse_by_column` and move `println!` calls into `main.rs`.
+- [ ] **Add unit tests:** Add a `#[cfg(test)]` module in `src/lib.rs` to test argument parsing, edge cases, and column extraction.
 
 ## License
 
