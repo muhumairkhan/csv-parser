@@ -82,18 +82,12 @@ impl Config {
         // get filename from args
         let filename = args.next().ok_or(CsvError::FileMissingName)?;
 
-        match Path::new(&filename).extension() {
-            Some(ext) => {
-                if let Some(res) = ext.to_str() {
-                    if res != FILE_EXTENSION {
-                        return Err(CsvError::FileExtensionInvalid);
-                    }
-                } else {
-                    return Err(CsvError::FileExtensionInvalid);
-                }
-            }
-            None => return Err(CsvError::FileExtensionMissing),
-        };
+        Path::new(&filename)
+            .extension()
+            .ok_or(CsvError::FileExtensionMissing)?
+            .to_str()
+            .filter(|ext| *ext == FILE_EXTENSION)
+            .ok_or(CsvError::FileExtensionInvalid)?;
 
         // check if file exists
         // `?` only handles the Err case (I/O failure -> CsvError::Io via From).
