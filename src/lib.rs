@@ -3,6 +3,7 @@ use std::env;
 use std::error::Error;
 use std::fs;
 use std::num::ParseIntError;
+use std::io;
 
 #[derive(Debug)]
 pub struct Config {
@@ -16,7 +17,7 @@ pub enum CsvError {
     FileMissingName,
     FileExtensionInvalid,
     FileExtensionMissing,
-    FileNotFound,
+    Io(io::Error),
     FileCheckErr,
 
     //Column Errors
@@ -30,7 +31,7 @@ impl fmt::Display for CsvError {
             CsvError::FileMissingName => write!(f, "File arg missing"),
             CsvError::FileExtensionInvalid => write!(f, "Provide file with .csv extension"),
             CsvError::FileExtensionMissing => write!(f, "File extension missing"),
-            CsvError::FileNotFound => write!(f, "File not found"),
+            CsvError::Io(e) => write!(f, "File not found: {e}"),
             CsvError::FileCheckErr => write!(f, "Error checking file"),
 
             //Column Errors
@@ -43,6 +44,12 @@ impl fmt::Display for CsvError {
 impl From<ParseIntError> for CsvError {
     fn from(err: ParseIntError) -> Self {
         CsvError::ColumnUnableToParse(err)
+    }
+}
+
+impl From<io::Error> for CsvError {
+    fn from(err: io::Error) -> Self {
+        CsvError::Io(err)
     }
 }
 
@@ -79,15 +86,7 @@ impl Config {
         };
 
         // check if file exists
-        match fs::exists(&filename) {
-            Ok(true) => {}
-            Ok(false) => {
-                return Err(CsvError::FileNotFound);
-            }
-            Err(_) => {
-                return Err(CsvError::FileCheckErr);
-            }
-        }
+        fs::exists(&filename)?;
 
         let column = args
             .next()
