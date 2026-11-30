@@ -1,3 +1,4 @@
+use core::fmt;
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -8,15 +9,47 @@ pub struct Config {
     column: usize,
 }
 
+#[derive(Debug)]
+enum CsvError {
+    // File Errors
+    FileMissingName,
+    FileExtensionInvalid,
+    FileExtensionMissing,
+    FileNotFound,
+    FileCheckErr,
+
+    //Column Errors
+    ColumnMissing,
+    ColumnUnableToParse,
+}
+
+impl fmt::Display for CsvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CsvError::FileMissingName => write!(f, "File arg missing"),
+            CsvError::FileExtensionInvalid => write!(f, "Provide file with .csv extension"),
+            CsvError::FileExtensionMissing => write!(f, "File extension missing"),
+            CsvError::FileNotFound => write!(f, "File not found"),
+            CsvError::FileCheckErr => write!(f, "Error checking file"),
+
+            //Column Errors
+            CsvError::ColumnMissing => write!(f, "Column argument not provided"),
+            CsvError::ColumnUnableToParse => write!(f, "Provide valid column as integer"),
+        }
+    }
+}
+
+impl Error for CsvError {}
+
 const FILE_EXTENSION: &str = "csv";
 
 impl Config {
-    pub fn new(mut args: env::Args) -> Result<Self, Box<dyn Error>> {
+    pub fn new(mut args: env::Args) -> Result<Self, Box<dyn std::error::Error>> {
         // skip first arg(target file path)
         args.next();
 
         // get filename from args
-        let filename = args.next().ok_or("File argument not provided")?;
+        let filename = args.next().ok_or(CsvError::FileMissingName)?;
 
         // check file extension
         match filename.rsplit(".").nth(0) {
@@ -24,27 +57,27 @@ impl Config {
                 if ext == FILE_EXTENSION {
                     ext
                 } else {
-                    return Err(("Provide valid .csv filename").into());
+                    return Err(CsvError::FileExtensionInvalid.into());
                 }
             }
             // need .into() for returning str Err on Box dyn std Error
-            None => return Err(("File extension not found on file").into()),
+            None => return Err(CsvError::FileExtensionMissing.into()),
         };
 
         // check if file exists
         match fs::exists(&filename) {
             Ok(true) => {}
             Ok(false) => {
-                return Err(("File not found").into());
+                return Err(CsvError::FileNotFound.into());
             }
             Err(_) => {
-                return Err(("Error while checking file").into());
+                return Err(CsvError::FileCheckErr.into());
             }
         }
 
         let column = args
             .next()
-            .ok_or("Column arg not provide")?
+            .ok_or(CsvError::ColumnMissing)?
             .parse::<usize>()?;
 
         Ok(Config { filename, column })
