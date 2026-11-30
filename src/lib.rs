@@ -23,6 +23,10 @@ pub enum CsvError {
     //Column Errors
     ColumnMissing,
     ColumnUnableToParse(ParseIntError),
+
+    // Content Errors
+    HeaderNotFound,
+    ColumnNotFound { line: usize },
 }
 
 impl fmt::Display for CsvError {
@@ -38,6 +42,10 @@ impl fmt::Display for CsvError {
             //Column Errors
             CsvError::ColumnMissing => write!(f, "Column argument not provided"),
             CsvError::ColumnUnableToParse(e) => write!(f, "Provide valid column as integer: {e}"),
+
+            // Content Errors
+            CsvError::HeaderNotFound => write!(f, "Header not found"),
+            CsvError::ColumnNotFound { line } => write!(f, "No data in column on line {line}"),
         }
     }
 }
@@ -88,6 +96,9 @@ impl Config {
         };
 
         // check if file exists
+        // `?` only handles the Err case (I/O failure -> CsvError::Io via From).
+        // Ok(false) is a successful answer, not an error, so we turn it into
+        // FileNotFound ourselves.
         if !fs::exists(&filename)? {
             return Err(CsvError::FileNotFound);
         }
@@ -101,25 +112,25 @@ impl Config {
     }
 }
 
-pub fn parse_by_column<'a>(config: &'a Config) -> Result<Vec<String>, Box<dyn Error>> {
-    let contents = fs::read_to_string(&config.filename)?;
-    let header_name = contents.lines().nth(0).ok_or("Header not found")?;
+pub fn parse_by_column(config: &Config) -> Result<Vec<String>, CsvError> {
+    let contents = fs::read_to_string(&config.filename)?; // io::Error via From
 
+    let header_name = contents.lines().next().ok_or(CsvError::HeaderNotFound)?;
     println!("{:?}:", header_name);
 
-    let data: Result<Vec<String>, &'static str> = contents
+    let result = contents
         .lines()
+        .enumerate()
         .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            line.split(",")
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(i, line)| {
+            line.split(',')
                 .nth(config.column - 1)
-                .ok_or("Unable to find data in column")
-                .map(|x| x.to_string())
+                .map(str::to_string)
+                .ok_or(CsvError::ColumnNotFound { line: i + 1 })
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
 
-    let result = data?;
     println!("{:?}", result);
     Ok(result)
 }
