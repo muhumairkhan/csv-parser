@@ -2,6 +2,7 @@ use core::fmt;
 use std::env;
 use std::error::Error;
 use std::fs;
+use std::num::ParseIntError;
 
 #[derive(Debug)]
 pub struct Config {
@@ -10,7 +11,7 @@ pub struct Config {
 }
 
 #[derive(Debug)]
-enum CsvError {
+pub enum CsvError {
     // File Errors
     FileMissingName,
     FileExtensionInvalid,
@@ -20,7 +21,7 @@ enum CsvError {
 
     //Column Errors
     ColumnMissing,
-    ColumnUnableToParse,
+    ColumnUnableToParse(ParseIntError),
 }
 
 impl fmt::Display for CsvError {
@@ -34,17 +35,30 @@ impl fmt::Display for CsvError {
 
             //Column Errors
             CsvError::ColumnMissing => write!(f, "Column argument not provided"),
-            CsvError::ColumnUnableToParse => write!(f, "Provide valid column as integer"),
+            CsvError::ColumnUnableToParse(e) => write!(f, "Provide valid column as integer: {e}"),
         }
     }
 }
 
-impl Error for CsvError {}
+impl From<ParseIntError> for CsvError {
+    fn from(err: ParseIntError) -> Self {
+        CsvError::ColumnUnableToParse(err)
+    }
+}
+
+impl Error for CsvError {
+    // fn source(&self) -> Option<&(dyn Error + 'static)> {
+    //     match self {
+    //         CsvError::ColumnUnableToParse(e) => Some(e),
+    //         _ => None,
+    //     }
+    // }
+}
 
 const FILE_EXTENSION: &str = "csv";
 
 impl Config {
-    pub fn new(mut args: env::Args) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(mut args: env::Args) -> Result<Self, CsvError> {
         // skip first arg(target file path)
         args.next();
 
