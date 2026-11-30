@@ -2,8 +2,9 @@ use core::fmt;
 use std::env;
 use std::error::Error;
 use std::fs;
-use std::num::ParseIntError;
 use std::io;
+use std::num::ParseIntError;
+use std::path::Path;
 
 #[derive(Debug)]
 pub struct Config {
@@ -35,7 +36,6 @@ impl fmt::Display for CsvError {
             CsvError::FileMissingName => write!(f, "File arg missing"),
             CsvError::FileExtensionInvalid => write!(f, "Provide file with .csv extension"),
             CsvError::FileExtensionMissing => write!(f, "File extension missing"),
-            CsvError::Io(e) => write!(f, "File not found: {e}"),
             CsvError::FileNotFound => write!(f, "File not found"),
             CsvError::Io(e) => write!(f, "I/O error: {e}"),
 
@@ -82,16 +82,16 @@ impl Config {
         // get filename from args
         let filename = args.next().ok_or(CsvError::FileMissingName)?;
 
-        // check file extension
-        match filename.rsplit(".").nth(0) {
+        match Path::new(&filename).extension() {
             Some(ext) => {
-                if ext == FILE_EXTENSION {
-                    ext
+                if let Some(res) = ext.to_str() {
+                    if res != FILE_EXTENSION {
+                        return Err(CsvError::FileExtensionInvalid);
+                    }
                 } else {
                     return Err(CsvError::FileExtensionInvalid);
                 }
             }
-            // need .into() for returning str Err on Box dyn std Error
             None => return Err(CsvError::FileExtensionMissing),
         };
 
