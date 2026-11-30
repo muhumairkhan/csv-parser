@@ -71,21 +71,21 @@ impl Config {
                 if ext == FILE_EXTENSION {
                     ext
                 } else {
-                    return Err(CsvError::FileExtensionInvalid.into());
+                    return Err(CsvError::FileExtensionInvalid);
                 }
             }
             // need .into() for returning str Err on Box dyn std Error
-            None => return Err(CsvError::FileExtensionMissing.into()),
+            None => return Err(CsvError::FileExtensionMissing),
         };
 
         // check if file exists
         match fs::exists(&filename) {
             Ok(true) => {}
             Ok(false) => {
-                return Err(CsvError::FileNotFound.into());
+                return Err(CsvError::FileNotFound);
             }
             Err(_) => {
-                return Err(CsvError::FileCheckErr.into());
+                return Err(CsvError::FileCheckErr);
             }
         }
 
