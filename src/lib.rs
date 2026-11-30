@@ -1,4 +1,6 @@
+use core::fmt;
 use std::env;
+use std::error::Error;
 use std::fs;
 
 #[derive(Debug)]
@@ -7,74 +9,84 @@ pub struct Config {
     column: usize,
 }
 
+#[derive(Debug)]
+enum CsvError {
+    // File Errors
+    FileMissingName,
+    FileExtensionInvalid,
+    FileExtensionMissing,
+    FileNotFound,
+    FileCheckErr,
+
+    //Column Errors
+    ColumnMissing,
+    ColumnUnableToParse,
+}
+
+impl fmt::Display for CsvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CsvError::FileMissingName => write!(f, "File arg missing"),
+            CsvError::FileExtensionInvalid => write!(f, "Provide file with .csv extension"),
+            CsvError::FileExtensionMissing => write!(f, "File extension missing"),
+            CsvError::FileNotFound => write!(f, "File not found"),
+            CsvError::FileCheckErr => write!(f, "Error checking file"),
+
+            //Column Errors
+            CsvError::ColumnMissing => write!(f, "Column argument not provided"),
+            CsvError::ColumnUnableToParse => write!(f, "Provide valid column as integer"),
+        }
+    }
+}
+
+impl Error for CsvError {}
+
 const FILE_EXTENSION: &str = "csv";
 
 impl Config {
-    pub fn new(mut args: env::Args) -> Result<Self, &'static str> {
+    pub fn new(mut args: env::Args) -> Result<Self, Box<dyn std::error::Error>> {
         // skip first arg(target file path)
         args.next();
 
-        let filename = match args.next() {
-            Some(name) => {
-                // check valid file extension: only csv allowed
-                match name.split(".").nth(1) {
-                    //.ok_or("Provide valid .csv filename");
-                    Some(ext) => {
-                        if ext != FILE_EXTENSION {
-                            return Err("Provide valid .csv filename");
-                        }
-                    }
-                    None => return Err("Provide valid .csv filename"),
-                }
-                // check file exists
-                match fs::exists(&name) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        return Err("File not found");
-                    }
-                    Err(_) => {
-                        return Err("Error while checking file");
-                    }
-                }
+        // get filename from args
+        let filename = args.next().ok_or(CsvError::FileMissingName)?;
 
-                //if all ok return filename
-                name
+        // check file extension
+        match filename.rsplit(".").nth(0) {
+            Some(ext) => {
+                if ext == FILE_EXTENSION {
+                    ext
+                } else {
+                    return Err(CsvError::FileExtensionInvalid.into());
+                }
             }
-            None => {
-                return Err("Filename not provided");
-            }
+            // need .into() for returning str Err on Box dyn std Error
+            None => return Err(CsvError::FileExtensionMissing.into()),
         };
 
-        let column: usize = match args.next() {
-            Some(col) => {
-                let Ok(parsed_col) = col.parse::<usize>() else {
-                    return Err("Provide valid column number as integer");
-                };
-                parsed_col
+        // check if file exists
+        match fs::exists(&filename) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(CsvError::FileNotFound.into());
             }
-            None => {
-                return Err("Column not provided");
+            Err(_) => {
+                return Err(CsvError::FileCheckErr.into());
             }
-        };
+        }
+
+        let column = args
+            .next()
+            .ok_or(CsvError::ColumnMissing)?
+            .parse::<usize>()?;
 
         Ok(Config { filename, column })
     }
 }
 
-pub fn parse_by_column<'a>(config: &'a Config) -> Result<Vec<String>, &'a str> {
-    let Ok(contents) = fs::read_to_string(&config.filename) else {
-        return Err("Unable to read file contents");
-    };
-
-    let header_name = match contents.lines().nth(0) {
-        Some(line) => {
-            let Some(name) = line.split(",").nth(config.column - 1) else {
-                return Err("Column not found");
-            };
-            name
-        }
-        None => return Err("Unable to find header"),
-    };
+pub fn parse_by_column<'a>(config: &'a Config) -> Result<Vec<String>, Box<dyn Error>> {
+    let contents = fs::read_to_string(&config.filename)?;
+    let header_name = contents.lines().nth(0).ok_or("Header not found")?;
 
     println!("{:?}:", header_name);
 
