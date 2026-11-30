@@ -47,12 +47,12 @@ impl From<ParseIntError> for CsvError {
 }
 
 impl Error for CsvError {
-    // fn source(&self) -> Option<&(dyn Error + 'static)> {
-    //     match self {
-    //         CsvError::ColumnUnableToParse(e) => Some(e),
-    //         _ => None,
-    //     }
-    // }
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            CsvError::ColumnUnableToParse(e) => Some(e),
+            _ => None,
+        }
+    }
 }
 
 const FILE_EXTENSION: &str = "csv";
