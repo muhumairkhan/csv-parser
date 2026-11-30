@@ -17,8 +17,8 @@ pub enum CsvError {
     FileMissingName,
     FileExtensionInvalid,
     FileExtensionMissing,
+    FileNotFound,
     Io(io::Error),
-    FileCheckErr,
 
     //Column Errors
     ColumnMissing,
@@ -32,7 +32,8 @@ impl fmt::Display for CsvError {
             CsvError::FileExtensionInvalid => write!(f, "Provide file with .csv extension"),
             CsvError::FileExtensionMissing => write!(f, "File extension missing"),
             CsvError::Io(e) => write!(f, "File not found: {e}"),
-            CsvError::FileCheckErr => write!(f, "Error checking file"),
+            CsvError::FileNotFound => write!(f, "File not found"),
+            CsvError::Io(e) => write!(f, "I/O error: {e}"),
 
             //Column Errors
             CsvError::ColumnMissing => write!(f, "Column argument not provided"),
@@ -56,6 +57,7 @@ impl From<io::Error> for CsvError {
 impl Error for CsvError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            CsvError::Io(e) => Some(e),
             CsvError::ColumnUnableToParse(e) => Some(e),
             _ => None,
         }
@@ -86,7 +88,9 @@ impl Config {
         };
 
         // check if file exists
-        fs::exists(&filename)?;
+        if !fs::exists(&filename)? {
+            return Err(CsvError::FileNotFound);
+        }
 
         let column = args
             .next()
