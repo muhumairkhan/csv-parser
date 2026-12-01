@@ -131,9 +131,8 @@ pub fn parse_by_column(config: &Config) -> Result<Vec<String>, CsvError> {
     Ok(result)
 }
 
-
-#[cfg(test)] 
-mod test {
+#[cfg(test)]
+mod tests {
     use super::*;
 
     // helper: turn &["prog", "a.csv"] into an iterator of Strings
