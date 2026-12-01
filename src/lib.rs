@@ -75,7 +75,7 @@ impl Error for CsvError {
 const FILE_EXTENSION: &str = "csv";
 
 impl Config {
-    pub fn new(mut args: env::Args) -> Result<Self, CsvError> {
+    pub fn new(mut args: impl Iterator<Item = String>) -> Result<Self, CsvError> {
         // skip first arg(target file path)
         args.next();
 
@@ -127,4 +127,30 @@ pub fn parse_by_column(config: &Config) -> Result<Vec<String>, CsvError> {
 
     println!("{:?}", result);
     Ok(result)
+}
+
+
+#[cfg(test)] 
+mod test {
+    use super::*;
+
+    // helper: turn &["prog", "a.csv"] into an iterator of Strings
+    fn args(list: &[&str]) -> std::vec::IntoIter<String> {
+        list.iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    #[test]
+    fn missing_filename() {
+        let err = Config::new(args(&["prog"])).unwrap_err();
+        assert!(matches!(CsvError::FileMissingName, args));
+    }
+
+    #[test]
+    fn wrong_extension() {
+        let err = Config::new(args(&["prog", "data.txt", "1"])).unwrap_err();
+        assert!(matches!(err, CsvError::FileExtensionInvalid));
+    }
 }
