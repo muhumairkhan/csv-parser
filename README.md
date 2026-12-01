@@ -8,10 +8,12 @@ A lightweight Rust command-line tool and library for extracting a single column 
 
 - **Zero external dependencies:** built only with the Rust standard library (`std`).
 - **1-based column indexing:** pass the natural column position, starting at `1`.
-- **Header-aware output:** prints the header name of the selected column, then the values below it.
-- **Basic input validation:** checks the file extension, that the file exists, and that the column argument is a number.
+- **Input validation:** checks that the filename is given, that it has a `.csv` extension, that the file exists, and that the column argument is a whole number.
+- **Custom error type:** `CsvError` is a plain enum with `Display`, `std::error::Error` (including `source()`), and `From` impls for `io::Error` and `ParseIntError`, so `?` works on both.
+- **Line numbers in data errors:** a row with no value in the selected column reports its line number.
 - **Blank lines skipped:** empty lines in the file are ignored.
-- **Library and CLI:** `lib.rs` exposes `Config` and `parse_by_column` for reuse.
+- **Testable arguments:** `Config::new` takes any `impl Iterator<Item = String>`, so tests do not need real command-line arguments (`main` passes `env::args()`).
+- **Library and CLI:** `lib.rs` exposes `Config`, `CsvError` and `parse_by_column` for reuse.
 
 ## Prerequisites
 
@@ -53,18 +55,20 @@ Extract the 2nd column (`name`):
 cargo run -- users.csv 2
 ```
 
-**Output:**
+**Output (current behavior):**
 
 ```text
-"name":
+"id,name,email":
 ["Alice", "Bob"]
 ```
+
+The first line is the **whole header row**, not the name of the selected column. This is a known issue (see below); the intended output is `"name":`.
 
 ### As a library
 
 ```rust
 use std::env;
-use csv_parser::{Config, parse_by_column};
+use csv_parser::{Config, CsvError, parse_by_column};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::new(env::args())?;
@@ -75,51 +79,93 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Note: `parse_by_column` currently prints the header and values itself, as well as returning them. See the TODO list for the planned change.
+Because `CsvError` implements `std::error::Error`, `?` converts it into `Box<dyn Error>`. To react to a specific failure instead, match on the variant:
+
+```rust
+match Config::new(env::args()) {
+    Ok(config) => { /* ... */ }
+    Err(CsvError::FileNotFound) => eprintln!("That file does not exist"),
+    Err(e) => eprintln!("{e}"),
+}
+```
+
+Note: `parse_by_column` currently prints the header and the values itself, as well as returning the values. See the TODO list for the planned change.
 
 ## Error handling
 
-The CLI prints an error message to `stderr` and exits with status code `1` for:
+The CLI prints an error message to `stderr` and exits with status code `1` for any `CsvError`:
 
-- a missing filename or column argument
-- a file extension other than `.csv`
-- a missing or unreadable file
-- a column argument that is not a whole number
-- a column that does not exist in the header row
-- a data row that has no value in the selected column
+| Variant                              | Meaning                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| `FileMissingName`                    | no filename argument                                                                |
+| `FileExtensionMissing`               | the filename has no extension                                                       |
+| `FileExtensionInvalid`               | the extension is not `csv` (the check is case sensitive, so `data.CSV` is rejected) |
+| `FileNotFound`                       | the file does not exist                                                             |
+| `Io(io::Error)`                      | any other I/O failure (checking or reading the file)                                |
+| `ColumnMissing`                      | no column argument                                                                  |
+| `ColumnUnableToParse(ParseIntError)` | the column argument is not a whole number                                           |
+| `HeaderNotFound`                     | the file is empty                                                                   |
+| `ColumnNotFound { line }`            | a data row has no value in the selected column                                      |
+
+`CsvError::source()` returns the wrapped `io::Error` or `ParseIntError`, so a reporter can walk the error chain. For now `Display` also includes the cause (`{e}`), because `main` prints only the top-level message. Once `main` prints the whole chain (or uses `anyhow`), the cause should be removed from `Display` so it is not shown twice.
+
+## Testing
+
+```bash
+cargo test
+```
+
+Current tests (in `src/lib.rs`):
+
+- `missing_filename`: no filename returns `CsvError::FileMissingName`
+- `wrong_extension`: `data.txt` returns `CsvError::FileExtensionInvalid`
+
+Errors are checked with `assert!(matches!(err, CsvError::Variant))`, because `CsvError` cannot derive `PartialEq` (`io::Error` does not implement it).
 
 ## Limitations
 
 - Fields are split on plain commas. Quoted fields that contain commas (for example `"Smith, John",42`) are split incorrectly.
 - Whitespace around values is not trimmed.
-- Error messages do not say which line of the file caused the problem.
+- The extension check is case sensitive.
+- The `FileNotFound` message does not include the file name.
 
 ## Known Issues
 
-- **Column `0` panics.** `Config` accepts `0`, and the later `column - 1` underflows. In a debug build, `cargo run -- file.csv 0` crashes with "attempt to subtract with overflow".
-- **The extension check is wrong for some paths.** It uses `split(".").nth(1)`, which takes the second dot-separated piece, not the extension. `./data/file.csv` and `my.data.csv` are rejected, and `report.csv.bak` is accepted.
+- **Column `0` panics.** `Config::new` accepts `0`, and `parse_by_column` then computes `column - 1`, which underflows. In a debug build, `cargo run -- file.csv 0` crashes with "attempt to subtract with overflow".
+- **The header line is printed whole.** `parse_by_column` prints the entire first line, not the header of the selected column.
+- **A column past the end is not checked against the header.** For a header-only file, or when the header is shorter than the data, you get an empty result or an error on the first data row, instead of a clear "column not found in header" message.
 - **The file is checked, then read.** `fs::exists` followed by `read_to_string` is redundant, and the file can change in between.
-- **The library prints.** `parse_by_column` prints the header and values and also returns the values, so it is hard to test. `main` currently ignores the returned value.
+- **The library prints.** `parse_by_column` prints and also returns, so it is hard to test, and the output cannot be redirected by a caller.
 
 ## TODO / Planned Improvements
 
+### Done
+
+- [x] Replace `&'static str` errors with a custom `CsvError` enum (`Display`, `Error`, `source()`, `From<io::Error>`, `From<ParseIntError>`)
+- [x] Wrap source errors instead of discarding them (`Io(io::Error)`)
+- [x] Remove the `'a` lifetime that tied the error to `Config`
+- [x] Fix the extension check with `Path::extension()`
+- [x] Report line numbers for missing data (`ColumnNotFound { line }`)
+- [x] Make `Config::new` testable with `impl Iterator<Item = String>`
+- [x] First unit tests
+
 ### Bugs and correctness
 
-- [ ] **Reject column `0`.** Use `column.checked_sub(1)` and return a clear error instead of underflowing.
-- [ ] **Fix the extension check.** Use `std::path::Path::extension()`, or drop the check and let a parse error speak for itself (a `.txt` or `.tsv` file with commas works fine).
+- [ ] **Reject column `0`.** Use `column.checked_sub(1)` and add a `ColumnZero` variant, ideally in `Config::new`.
+- [ ] **Print the selected column's header,** not the whole first line: `line.split(',').nth(idx)`, with a `ColumnNotFound`-style error for the header.
 - [ ] **Remove the `fs::exists` pre-check.** Read the file directly and handle the `io::Error`, so the failure reason (not found, permission denied, is a directory) is reported accurately.
-- [ ] **Trim fields.** Use `.trim()` so `John, Sam` does not return `" Sam"`.
+- [ ] **Include the file name** in `FileNotFound` and `Io` errors.
+- [ ] **Trim fields** with `.trim()`, so `John, Sam` does not return `" Sam"`.
+- [ ] **Decide on case-insensitive extensions** (`data.CSV`), or drop the extension check and let a parse error speak for itself.
 
 ### Design
 
 - [ ] **Separate logic from printing.** Make the core function pure: take the file contents as `&str` and a column index, and return the data. Do reading and printing in a small `run` function and in `main`.
-- [ ] **Return borrowed slices.** Return `Column<'_> { header: &str, values: Vec<&str> }`, so the output borrows from the input and avoids a `.to_string()` per value.
-- [ ] **Use a proper error type.** Replace `&str` errors with a `thiserror` enum that keeps the path and the underlying `io::Error` (for example `ZeroColumn`, `Read { path, source }`, `NoHeader`, `ColumnNotFound(usize)`, `MissingField { line, column }`).
-- [ ] **Report line numbers.** A missing field should say which line it was on (header is line 1).
-- [ ] **Fix the error lifetime.** `Result<Vec<String>, &'a str>` ties the error to `config` even though the messages are literals; the error type above removes the problem.
-- [ ] **Use `anyhow` in `main`.** `main` returns `anyhow::Result<()>`, and prints the error once.
-- [ ] **Tidy up `main.rs`.** Remove the unused `mut` on `args` and the unused `result`; use `.next()` instead of `.nth(0)` in `lib.rs`.
+- [ ] **Return borrowed slices** (`Column<'_> { header: &str, values: Vec<&str> }`) to avoid a `.to_string()` per value.
+- [ ] **Print the error chain in `main`** (or use `anyhow` with `.context(...)`), then remove `{e}` from `Display` so the cause is not duplicated.
+- [ ] **Optional:** rewrite `CsvError` with `thiserror` (same generated code; `#[from]` gives `From` and `source()`).
 - [ ] **Add `clap`.** Replace the hand-written argument validation with `clap` (`--help`, `--version`, and `--column` / `--header` options).
+- [ ] **Tidy up:** use `use std::fmt;` instead of `use core::fmt;`, rename `mod test` to `mod tests` if needed, remove the unneeded `mut` on `args` and rename the unused `result` binding in `main.rs`, and run `cargo fmt` and `cargo clippy`.
 
 ### Features
 
@@ -130,11 +176,12 @@ The CLI prints an error message to `stderr` and exits with status code `1` for:
 
 ### Tests
 
-- [ ] **Unit tests for column extraction:** the happy path, the last column, and a header-only file.
-- [ ] **Unit tests for edge cases:** column `0`, a column past the end, a short row (error with the line number), blank lines, and trailing whitespace.
-- [ ] **Unit tests for argument parsing** (or `clap` tests once it is added).
+- [ ] **Column extraction** (needs a pure function or a temp file): the happy path, the last column, and a header-only file.
+- [ ] **Edge cases:** column `0`, a column past the end, a short row (error with the line number), blank lines, and trailing whitespace.
+- [ ] **Remaining error variants:** `FileExtensionMissing`, `FileNotFound`, `ColumnMissing`, `ColumnUnableToParse`, `HeaderNotFound`.
+- [ ] **Unique temp file names per test,** because tests run in parallel (the `tempfile` crate later).
 - [ ] **One integration test** in `tests/` that runs the binary on a small fixture file and checks the output and the exit code.
-- [ ] **Run `cargo clippy` and `cargo fmt`** and fix every warning.
+- [ ] **Make sure each new test fails once** when the code is deliberately broken, so a green test is known to mean something.
 
 ## License
 
