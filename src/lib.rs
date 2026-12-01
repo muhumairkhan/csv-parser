@@ -147,7 +147,7 @@ mod test {
     #[test]
     fn missing_filename() {
         let err = Config::new(args(&["prog"])).unwrap_err();
-        assert!(matches!(CsvError::FileMissingName, args));
+        assert!(matches!(err, CsvError::FileMissingName));
     }
 
     #[test]
