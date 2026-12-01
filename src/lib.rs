@@ -75,6 +75,8 @@ impl Error for CsvError {
 const FILE_EXTENSION: &str = "csv";
 
 impl Config {
+    // changed arg type from Arg to impl Iterator of String to satisfy tests
+    // Arg impl Iterator of String so Arg is also accepted here
     pub fn new(mut args: impl Iterator<Item = String>) -> Result<Self, CsvError> {
         // skip first arg(target file path)
         args.next();
